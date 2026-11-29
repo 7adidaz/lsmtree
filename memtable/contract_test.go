@@ -40,7 +40,7 @@ func TestMemTableContract(t *testing.T) {
 			}
 
 			for _, key := range testKeys {
-				found, value := m.Get(keys.NewIntKey(key))
+				value, found := m.Get(keys.NewIntKey(key))
 				if !found && value == nil {
 					t.Errorf("Key %d should be present", key)
 				} else if len(value) != 1 || value[0] != byte(key) {
@@ -50,7 +50,7 @@ func TestMemTableContract(t *testing.T) {
 
 			nonExistentKeys := []uint32{10, 90, 42, 58}
 			for _, key := range nonExistentKeys {
-				found, value := m.Get(keys.NewIntKey(key))
+				value, found := m.Get(keys.NewIntKey(key))
 				if found && value != nil {
 					t.Errorf("Key %d should not be present", key)
 				}
@@ -70,7 +70,7 @@ func TestMemTableContract(t *testing.T) {
 			updateKeys := []uint32{50, 40, 80}
 			for _, key := range updateKeys {
 				m.Put(keys.NewIntKey(key), []byte{byte(key + 100)})
-				found, value := m.Get(keys.NewIntKey(key))
+				value, found := m.Get(keys.NewIntKey(key))
 				if !found && value == nil || len(value) != 1 || value[0] != byte(key+100) {
 					t.Errorf("Updated value for key %d is incorrect", key)
 				}
@@ -102,7 +102,7 @@ func TestMemTableContract(t *testing.T) {
 			}
 
 			m.Put(keys.NewIntKey(1), []byte{1})
-			if found, _ := m.Get(keys.NewIntKey(1)); !found {
+			if _, found := m.Get(keys.NewIntKey(1)); !found {
 				t.Errorf("Expected inserts to work after Clear")
 			}
 		})

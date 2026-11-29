@@ -69,13 +69,13 @@ func (s *SkipList) find(key interfaces.Comparable) [maxLevel]*skipNode {
 	return prevNode
 }
 
-func (s *SkipList) Get(key interfaces.Comparable) (bool, []byte) {
+func (s *SkipList) Get(key interfaces.Comparable) ([]byte, bool) {
 	prevNode := s.find(key)
 	curr := prevNode[0].next[0]
 	if curr != nil && curr.key.Compare(key) == 0 {
-		return true, curr.data
+		return curr.data, true
 	}
-	return false, nil
+	return nil, false
 }
 
 func (s *SkipList) Put(key interfaces.Comparable, val []byte) {

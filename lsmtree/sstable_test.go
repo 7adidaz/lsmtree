@@ -2,13 +2,13 @@ package lsmtree
 
 import (
 	"bytes"
-	"encoding/binary"
 	"encoding/hex"
 	"fmt"
 	"testing"
 
 	"main/keys"
 	"main/memtable"
+	"main/sparseindex"
 )
 
 func TestEncodeSSTable(t *testing.T) {
@@ -36,21 +36,21 @@ func TestScanSSTable(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	index := memtable.NewAVLTree()
+	index := sparseindex.New()
 	bloomFilter, err := scanSSTable(bytes.NewReader(data), index, 1, 0.01)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	// the first record is 10 bytes, so key 2 starts at offset 10
-	for key, want := range map[uint32]uint32{1: 0, 2: 10} {
+	for key, want := range map[uint32]int{1: 0, 2: 10} {
 		k := keys.NewIntKey(key)
 		if !bloomFilter.Contains(k) {
 			t.Errorf("bloom filter is missing key %d", key)
 		}
-		found, got := index.Get(k)
-		if !found || binary.BigEndian.Uint32(got) != want {
-			t.Errorf("index offset for key %d = %v, want %d", key, got, want)
+		h, ok := index.Floor(k)
+		if !ok || h.Start != want {
+			t.Errorf("index handle for key %d = %+v (found %v), want start %d", key, h, ok, want)
 		}
 	}
 }
@@ -62,23 +62,25 @@ func TestEncodeThenScanBuildSameIndex(t *testing.T) {
 	}
 
 	buf := new(bytes.Buffer)
-	written := memtable.NewAVLTree()
+	written := sparseindex.New()
 	if err := encodeSSTable(buf, mt.ToKVs(), nil, written, 3); err != nil {
 		t.Fatal(err)
 	}
 
-	scanned := memtable.NewAVLTree()
+	scanned := sparseindex.New()
 	if _, err := scanSSTable(bytes.NewReader(buf.Bytes()), scanned, 3, 0.01); err != nil {
 		t.Fatal(err)
 	}
 
-	want, got := written.ToKVs(), scanned.ToKVs()
-	if len(want) != len(got) {
-		t.Fatalf("index has %d entries after scan, want %d", len(got), len(want))
+	if written.Len() != scanned.Len() {
+		t.Fatalf("index has %d entries after scan, want %d", scanned.Len(), written.Len())
 	}
-	for i := range want {
-		if want[i].Key.Compare(got[i].Key) != 0 || !bytes.Equal(want[i].Value, got[i].Value) {
-			t.Errorf("index entry %d differs after scan", i)
+	for i := range 100 {
+		k := keys.NewStringKey(fmt.Sprintf("key-%03d", i))
+		want, wantOK := written.Floor(k)
+		got, gotOK := scanned.Floor(k)
+		if wantOK != gotOK || want.Start != got.Start || want.Size != got.Size {
+			t.Errorf("floor handle for key %d differs after scan: got %+v, want %+v", i, got, want)
 		}
 	}
 }

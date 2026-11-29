@@ -35,7 +35,7 @@ func TestWALAppendThenReplay(t *testing.T) {
 	if got := mt.Len(); got != 20 {
 		t.Fatalf("replayed %d records, want 20", got)
 	}
-	found, got := mt.Get(keys.NewStringKey("key-07"))
+	got, found := mt.Get(keys.NewStringKey("key-07"))
 	if !found || !bytes.Equal(got, big) {
 		t.Errorf("key-07 did not survive the round trip")
 	}

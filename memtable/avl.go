@@ -48,20 +48,20 @@ func (t *AVLTree) Clear() {
 	t.count = 0
 }
 
-func (t *AVLTree) Get(key interfaces.Comparable) (bool, []byte) {
+func (t *AVLTree) Get(key interfaces.Comparable) ([]byte, bool) {
 	var curr *Node = t.head
 	for curr != nil {
 		compareResult := curr.key.Compare(key)
 		switch compareResult {
 		case 0:
-			return true, curr.data
+			return curr.data, true
 		case -1:
 			curr = curr.right
 		default:
 			curr = curr.left
 		}
 	}
-	return false, nil
+	return nil, false
 }
 
 // Put inserts or overwrites a key. Overwrites mutate in place, so insert

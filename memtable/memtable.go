@@ -18,7 +18,7 @@ func NewMemTable(impl MemTableImplementation) *MemTable {
 }
 
 type MemTableImplementation interface {
-	Get(key interfaces.Comparable) (bool, []byte)
+	Get(key interfaces.Comparable) ([]byte, bool)
 	Put(key interfaces.Comparable, val []byte)
 	Floor(key interfaces.Comparable) []byte
 	Higher(key interfaces.Comparable) []byte
@@ -28,7 +28,7 @@ type MemTableImplementation interface {
 	ToKVs() []*Entry
 }
 
-func (t *MemTable) Get(key interfaces.Comparable) (bool, []byte) {
+func (t *MemTable) Get(key interfaces.Comparable) ([]byte, bool) {
 	return t.tree.Get(key)
 }
 

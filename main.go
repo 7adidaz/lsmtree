@@ -48,7 +48,7 @@ func main() {
 		key := c.Params.ByName("key")
 
 		parsed_key := parseKey(key)
-		found, value, err := lsm.Get(parsed_key)
+		value, found, err := lsm.Get(parsed_key)
 		if err != nil {
 			c.String(http.StatusInternalServerError, "Failed to get the key")
 			return

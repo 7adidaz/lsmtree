@@ -157,15 +157,15 @@ func (l *LSM) tables() []*SSTable {
 	return l.sstables
 }
 
-func (l *LSM) Get(key interfaces.Comparable) (bool, []byte, error) {
+func (l *LSM) Get(key interfaces.Comparable) ([]byte, bool, error) {
 	l.mu.RLock()
-	if found, payload := l.active.memTable.Get(key); found {
+	if payload, found := l.active.memTable.Get(key); found {
 		l.mu.RUnlock()
 		return resolve(payload)
 	}
 
 	for _, lm := range slices.Backward(l.frozen) {
-		if found, payload := lm.memTable.Get(key); found {
+		if payload, found := lm.memTable.Get(key); found {
 			l.mu.RUnlock()
 			return resolve(payload)
 		}
@@ -176,25 +176,25 @@ func (l *LSM) Get(key interfaces.Comparable) (bool, []byte, error) {
 	for _, table := range slices.Backward(sstables) {
 		payload, err := table.Find(key)
 		if err != nil {
-			return false, nil, err
+			return nil, false, err
 		}
 		if payload != nil {
 			return resolve(payload)
 		}
 	}
-	return false, nil, nil
+	return nil, false, nil
 }
 
 // resolve is the only place that decodes a payload or reads a record type.
-func resolve(payload []byte) (bool, []byte, error) {
+func resolve(payload []byte) ([]byte, bool, error) {
 	rec, err := record.Parse(payload)
 	if err != nil {
-		return false, nil, err
+		return nil, false, err
 	}
 	if rec.Type == record.RecordTombstone {
-		return false, nil, nil
+		return nil, false, nil
 	}
-	return true, rec.Value, nil
+	return rec.Value, true, nil
 }
 
 func (l *LSM) Put(key interfaces.Comparable, val []byte) error {

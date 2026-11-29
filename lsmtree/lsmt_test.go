@@ -22,7 +22,7 @@ func TestLSMTree(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Put failed: %v", err)
 	}
-	found, got, err := lsm.Get(key)
+	got, found, err := lsm.Get(key)
 	if err != nil {
 		t.Fatalf("Get failed: %v", err)
 	}
@@ -32,7 +32,7 @@ func TestLSMTree(t *testing.T) {
 	if err := lsm.Delete(key); err != nil {
 		t.Fatalf("Delete failed: %v", err)
 	}
-	found, got, _ = lsm.Get(key)
+	got, found, _ = lsm.Get(key)
 	if found {
 		t.Errorf("Expected key to be absent after delete, got '%s'", got)
 	}
@@ -54,7 +54,7 @@ func TestMaintainTheLatestVersionOfKey(t *testing.T) {
 			t.Fatalf("Put failed at %d: %v", i, err)
 		}
 	}
-	found, got, err := lsm.Get(keys.NewStringKey("KEY"))
+	got, found, err := lsm.Get(keys.NewStringKey("KEY"))
 	if err != nil {
 		t.Fatalf("Get failed for key %s: %v", "KEY", err)
 	}
@@ -84,7 +84,7 @@ func TestMaintainLatestVersionWithCompaction(t *testing.T) {
 			}
 		}
 	}
-	found, got, err := lsm.Get(testKey)
+	got, found, err := lsm.Get(testKey)
 	if err != nil {
 		t.Fatalf("Get failed for test key: %v", err)
 	}
@@ -117,7 +117,7 @@ func TestLSMTreeBulkRandom(t *testing.T) {
 		idx := r.Intn(n)
 		k := keysArr[idx]
 		want := keyToValue[k]
-		found, got, err := lsm.Get(keys.NewIntKey(uint32(k)))
+		got, found, err := lsm.Get(keys.NewIntKey(uint32(k)))
 		if err != nil {
 			t.Fatalf("Get failed for key %d: %v", k, err)
 		}
@@ -159,7 +159,7 @@ func TestDeleteMultipleKeysAndCheckNil(t *testing.T) {
 	}
 	for i := range n / 2 {
 		k := keysArr[i]
-		found, got, err := lsm.Get(keys.NewIntKey(uint32(k)))
+		got, found, err := lsm.Get(keys.NewIntKey(uint32(k)))
 		if err != nil {
 			t.Fatalf("Get failed for deleted key %d: %v", k, err)
 		}
@@ -170,7 +170,7 @@ func TestDeleteMultipleKeysAndCheckNil(t *testing.T) {
 	for i := n / 2; i < n; i++ {
 		k := keysArr[i]
 		want := keyToValue[k]
-		found, got, err := lsm.Get(keys.NewIntKey(uint32(k)))
+		got, found, err := lsm.Get(keys.NewIntKey(uint32(k)))
 		if err != nil {
 			t.Fatalf("Get failed for key %d: %v", k, err)
 		}
@@ -211,7 +211,7 @@ func BenchmarkLSMTreeGet(b *testing.B) {
 		for i := 0; i < b.N; i++ {
 			idx := i % n
 			key := keys.NewIntKey(uint32(idx))
-			_, got, err := lsm.Get(key)
+			got, _, err := lsm.Get(key)
 			if err != nil {
 				b.Fatalf("Get failed for key %d: %v", idx, err)
 			}
@@ -261,7 +261,7 @@ func TestSSTablesSurviveRestart(t *testing.T) {
 
 	for i := range persisted {
 		k := keys.NewStringKey(fmt.Sprintf("key-%02d", i))
-		found, got, err := reopened.Get(k)
+		got, found, err := reopened.Get(k)
 		if err != nil {
 			t.Errorf("Get failed for key-%02d: %v", i, err)
 			continue
@@ -320,7 +320,7 @@ func TestDeleteSurvivesFlushIntoOlderSSTable(t *testing.T) {
 		t.Fatalf("expected the value and the tombstone in separate SSTables, got %d", len(lsm.tables()))
 	}
 
-	found, got, err := lsm.Get(victim)
+	got, found, err := lsm.Get(victim)
 	if err != nil {
 		t.Fatalf("Get failed: %v", err)
 	}
@@ -347,7 +347,7 @@ func TestArbitraryByteValuesRoundTrip(t *testing.T) {
 		}
 	}
 	for name, want := range cases {
-		found, got, err := lsm.Get(keys.NewStringKey(name))
+		got, found, err := lsm.Get(keys.NewStringKey(name))
 		if err != nil {
 			t.Fatalf("%s: Get failed: %v", name, err)
 		}
@@ -391,7 +391,7 @@ func TestRecoveredWritesDoNotShadowNewerSSTable(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, got, err := second.Get(k)
+	got, _, err := second.Get(k)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -425,7 +425,7 @@ func TestFlushOrderDoesNotChangeReadOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	_, got, err := lsm.Get(k)
+	got, _, err := lsm.Get(k)
 	if err != nil {
 		t.Fatal(err)
 	}

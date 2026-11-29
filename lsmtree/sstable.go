@@ -3,7 +3,6 @@ package lsmtree
 import (
 	"bufio"
 	"bytes"
-	"encoding/binary"
 	"errors"
 	"io"
 	"os"
@@ -13,41 +12,21 @@ import (
 	"main/interfaces"
 	"main/memtable"
 	"main/record"
+	"main/sparseindex"
 )
 
 type SSTable struct {
 	id           uint64
 	dataLocation string
 	dataLength   int
-	sparseIndex  memtable.MemTableImplementation
-	bloomfilter  bloomfilter.BloomFilterImplementation
+	sparseIndex  *sparseindex.SparseIndex
+	bloomfilter  *bloomfilter.BloomFilter
 }
 
 type sstableOptions struct {
 	maxMemtableBytes  uint32
 	sparsityFactor    uint32
 	falsePositiveRate float64
-}
-
-type blockHandle struct {
-	// key is build-time only; not serialized.
-	key   interfaces.Comparable
-	start int
-	size  int
-}
-
-func (h *blockHandle) toBytes() []byte {
-	b := make([]byte, 8)
-	binary.BigEndian.PutUint32(b[0:4], uint32(h.start))
-	binary.BigEndian.PutUint32(b[4:8], uint32(h.size))
-	return b
-}
-
-func blockHandleFromBytes(b []byte) blockHandle {
-	return blockHandle{
-		start: int(binary.BigEndian.Uint32(b[0:4])),
-		size:  int(binary.BigEndian.Uint32(b[4:8])),
-	}
 }
 
 // openSSTable streams an SSTable file once, rebuilding the bloom filter and
@@ -64,7 +43,7 @@ func openSSTable(path string, id uint64, opts sstableOptions) (*SSTable, error) 
 		return nil, err
 	}
 
-	sparseIndex := memtable.NewAVLTree()
+	sparseIndex := sparseindex.New()
 	bloomFilter, err := scanSSTable(bufio.NewReader(f), sparseIndex, opts.sparsityFactor, opts.falsePositiveRate)
 	if err != nil {
 		return nil, err
@@ -81,7 +60,7 @@ func openSSTable(path string, id uint64, opts sstableOptions) (*SSTable, error) 
 
 func writeSSTable(dataPath string, id uint64, mt *memtable.MemTable, opts sstableOptions) (*SSTable, error) {
 	buf := new(bytes.Buffer)
-	sparseIndex := memtable.NewAVLTree()
+	sparseIndex := sparseindex.New()
 	entries := mt.ToKVs()
 	bloomFilter := bloomfilter.NewBloomFilter(uint32(len(entries)), opts.falsePositiveRate)
 
@@ -127,18 +106,18 @@ func writeSSTable(dataPath string, id uint64, mt *memtable.MemTable, opts sstabl
 // Every key goes into bloomFilter, and every sampling-th key starts a block,
 // indexed by its handle. Either may be nil.
 func encodeSSTable(w io.Writer, entries []*memtable.Entry,
-	bloomFilter bloomfilter.BloomFilterImplementation,
-	index memtable.MemTableImplementation,
+	bloomFilter *bloomfilter.BloomFilter,
+	index *sparseindex.SparseIndex,
 	sampling uint32) error {
 
 	buf := new(bytes.Buffer)
-	var blocks []blockHandle
+	var blocks []sparseindex.BlockHandle
 	for i, entry := range entries {
 		if bloomFilter != nil {
 			bloomFilter.Insert(entry.Key)
 		}
 		if index != nil && sampling > 0 && uint32(i)%sampling == 0 {
-			blocks = append(blocks, blockHandle{key: entry.Key, start: buf.Len()})
+			blocks = append(blocks, sparseindex.BlockHandle{Key: entry.Key, Start: buf.Len()})
 		}
 
 		if err := record.WriteEntry(buf, entry.Key, entry.Value); err != nil {
@@ -153,14 +132,14 @@ func encodeSSTable(w io.Writer, entries []*memtable.Entry,
 
 // indexBlocks fills in each block's length (known once the next block starts)
 // and puts the finished handles into the index.
-func indexBlocks(index memtable.MemTableImplementation, blocks []blockHandle, total int) {
+func indexBlocks(index *sparseindex.SparseIndex, blocks []sparseindex.BlockHandle, total int) {
 	for i := range blocks {
 		end := total
 		if i+1 < len(blocks) {
-			end = blocks[i+1].start
+			end = blocks[i+1].Start
 		}
-		blocks[i].size = end - blocks[i].start
-		index.Put(blocks[i].key, blocks[i].toBytes())
+		blocks[i].Size = end - blocks[i].Start
+		index.Put(blocks[i].Key, blocks[i])
 	}
 }
 
@@ -168,12 +147,12 @@ func indexBlocks(index memtable.MemTableImplementation, blocks []blockHandle, to
 // filter over every key, sized from the real entry count after the scan.
 // TODO: building the filter here is ugly; goes away once it lives in the file.
 func scanSSTable(r io.Reader,
-	index memtable.MemTableImplementation,
+	index *sparseindex.SparseIndex,
 	sampling uint32,
-	falsePositiveRate float64) (bloomfilter.BloomFilterImplementation, error) {
+	falsePositiveRate float64) (*bloomfilter.BloomFilter, error) {
 
 	var tableKeys []interfaces.Comparable
-	var blocks []blockHandle
+	var blocks []sparseindex.BlockHandle
 	cr := &countingReader{r: r}
 	for i := uint32(0); ; i++ {
 		start := cr.n
@@ -187,7 +166,7 @@ func scanSSTable(r io.Reader,
 
 		tableKeys = append(tableKeys, key)
 		if index != nil && sampling > 0 && i%sampling == 0 {
-			blocks = append(blocks, blockHandle{key: key, start: int(start)})
+			blocks = append(blocks, sparseindex.BlockHandle{Key: key, Start: int(start)})
 		}
 	}
 	indexBlocks(index, blocks, int(cr.n))
@@ -199,15 +178,15 @@ func scanSSTable(r io.Reader,
 	return bloomFilter, nil
 }
 
-func (t *SSTable) readBlock(h blockHandle) (*bytes.Reader, error) {
-	buffer := make([]byte, h.size)
+func (t *SSTable) readBlock(h sparseindex.BlockHandle) (*bytes.Reader, error) {
+	buffer := make([]byte, h.Size)
 	f, err := os.Open(t.dataLocation)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
 
-	if _, err := f.ReadAt(buffer, int64(h.start)); err != nil {
+	if _, err := f.ReadAt(buffer, int64(h.Start)); err != nil {
 		return nil, err
 	}
 
@@ -224,12 +203,12 @@ func (t *SSTable) Find(key interfaces.Comparable) ([]byte, error) {
 
 	// the smallest key in the table is always sampled, so a missing floor means
 	// the key sorts before every key in this SSTable.
-	floorBytes := t.sparseIndex.Floor(key)
-	if floorBytes == nil {
+	handle, ok := t.sparseIndex.Floor(key)
+	if !ok {
 		return nil, nil
 	}
 
-	dataBuf, err := t.readBlock(blockHandleFromBytes(floorBytes))
+	dataBuf, err := t.readBlock(handle)
 	if err != nil {
 		return nil, err
 	}

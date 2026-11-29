@@ -11,11 +11,6 @@ type BloomFilter struct {
 	numHashes uint32
 }
 
-type BloomFilterImplementation interface {
-	Insert(key interfaces.Comparable)
-	Contains(key interfaces.Comparable) bool
-}
-
 func NewBloomFilter(expectedItems uint32, falsePositiveRate float64) *BloomFilter {
 	if falsePositiveRate <= 0.0 || falsePositiveRate >= 1.0 {
 		panic("falsePositiveRate must be between 0 and 1 (exclusive)")

@@ -19,7 +19,7 @@ func TestMemTable(t *testing.T) {
 	memtable.Put(key1, val1)
 
 	// Check if stored correctly
-	found, result := memtable.Get(key1)
+	result, found := memtable.Get(key1)
 	if !found || !bytes.Equal(result, val1) {
 		t.Errorf("Expected %s, got %s", val1, result)
 	}
@@ -27,7 +27,7 @@ func TestMemTable(t *testing.T) {
 	// Test overwriting existing key
 	val2 := []byte("updated_value1")
 	memtable.Put(key1, val2)
-	found, result = memtable.Get(key1)
+	result, found = memtable.Get(key1)
 	if !found || !bytes.Equal(result, val2) {
 		t.Errorf("Expected %s, got %s", val2, result)
 	}
@@ -37,20 +37,20 @@ func TestMemTable(t *testing.T) {
 	val3 := []byte("value2")
 	memtable.Put(key2, val3)
 
-	found, result = memtable.Get(key2)
+	result, found = memtable.Get(key2)
 	if !found || !bytes.Equal(result, val3) {
 		t.Errorf("Expected %s, got %s", val3, result)
 	}
 
 	// Test non-existent key
 	key3 := keys.NewIntKey(3)
-	found, result = memtable.Get(key3)
+	result, found = memtable.Get(key3)
 	if found && result != nil {
 		t.Errorf("Expected nil for non-existent key, got %s", result)
 	}
 
 	// Ensure key2 still exists
-	found, result = memtable.Get(key2)
+	result, found = memtable.Get(key2)
 	if !found || !bytes.Equal(result, val3) {
 		t.Errorf("Expected %s, got %s", val3, result)
 	}
