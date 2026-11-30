@@ -32,7 +32,7 @@ Ordered by dependency: earlier items unblock later ones.
      - concurrent access lives in §6, not here
    - **CRC checksums** (CRC32C, verify on read)
      - [x] WAL records
-     - [ ] SSTable blocks
+     - [x] SSTable data blocks, filter and index
 2. **SSTable format** ([file layout](docs/sstable-format.md))
    - [x] Serialize the bloom filter and sparse index (`ToBytes`/`FromBytes`)
    - [x] Footer pointing at filter + index blocks; open reads footer instead of scanning
