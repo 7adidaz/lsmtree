@@ -13,7 +13,7 @@ type loggedMemtable struct {
 }
 
 func newLoggedMemtable(dataPath string, id uint64) (*loggedMemtable, error) {
-	wal, err := openWAL(filepath.Join(dataPath, fileName(walPrefix, id)))
+	wal, err := openWAL(filepath.Join(dataPath, fileName(walPrefix, id, "")))
 	if err != nil {
 		return nil, err
 	}

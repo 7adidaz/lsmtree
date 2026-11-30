@@ -254,8 +254,8 @@ func TestSSTablesSurviveRestart(t *testing.T) {
 		t.Fatalf("reloaded %d SSTables, want %d", got, want)
 	}
 	for i, table := range reopened.tables() {
-		if table.dataLength == 0 {
-			t.Errorf("SSTable %d reloaded with dataLength 0", i)
+		if table.sparseIndex.Len() == 0 {
+			t.Errorf("SSTable %d reloaded with an empty sparse index", i)
 		}
 	}
 

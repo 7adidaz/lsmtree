@@ -33,9 +33,9 @@ Ordered by dependency: earlier items unblock later ones.
    - **CRC checksums** (CRC32C, verify on read)
      - [x] WAL records
      - [ ] SSTable blocks
-2. **SSTable format**
-   - [ ] Serialize the bloom filter and sparse index (`ToBytes`/`FromBytes`)
-   - [ ] Footer pointing at filter + index blocks; open reads footer instead of scanning
+2. **SSTable format** ([file layout](docs/sstable-format.md))
+   - [x] Serialize the bloom filter and sparse index (`ToBytes`/`FromBytes`)
+   - [x] Footer pointing at filter + index blocks; open reads footer instead of scanning
    - [ ] Keep SSTables open (persistent reader per table)
 3. **Read path**
    - [ ] Iterator stack: per-block → per-table → merging iterator

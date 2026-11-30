@@ -126,6 +126,10 @@ func (l *LSM) loadLoggedMemtables(dataPath string) ([]uint64, error) {
 }
 
 func (l *LSM) loadSSTables(dataPath string, skip []uint64) error {
+	if err := removeTmpFiles(dataPath); err != nil {
+		return err
+	}
+
 	paths, err := sstableFiles(dataPath)
 	if err != nil {
 		return err
@@ -137,7 +141,7 @@ func (l *LSM) loadSSTables(dataPath string, skip []uint64) error {
 			continue
 		}
 
-		table, err := openSSTable(path, id, l.opts)
+		table, err := loadSSTable(path, id)
 		if err != nil {
 			return err
 		}
@@ -279,7 +283,7 @@ func (l *LSM) runFlusher() {
 }
 
 func (l *LSM) flush(lm *loggedMemtable) error {
-	table, err := writeSSTable(l.dataPath, lm.id, lm.memTable, l.opts)
+	table, err := saveSSTable(l.dataPath, lm.id, lm.memTable, l.opts)
 	if err != nil {
 		return err
 	}

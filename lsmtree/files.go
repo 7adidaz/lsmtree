@@ -19,8 +19,8 @@ func DataPath() (string, error) {
 
 const sstablePrefix = "sstable_"
 
-func fileName(prefix string, id uint64) string {
-	return fmt.Sprintf("%s%020d", prefix, id)
+func fileName(prefix string, id uint64, suffix string) string {
+	return fmt.Sprintf("%s%020d%s", prefix, id, suffix)
 }
 
 func parseID(name, prefix string) (uint64, bool) {
@@ -92,6 +92,29 @@ func filesByID(dataPath, prefix string) ([]string, error) {
 	}
 
 	return paths, nil
+}
+
+func removeTmpFiles(dataPath string) error {
+	files, err := os.ReadDir(dataPath)
+	if err != nil {
+		return err
+	}
+
+	removed := false
+	for _, file := range files {
+		if !strings.HasSuffix(file.Name(), ".tmp") {
+			continue
+		}
+		if err := os.Remove(filepath.Join(dataPath, file.Name())); err != nil {
+			return err
+		}
+		removed = true
+	}
+
+	if removed {
+		return syncDir(dataPath)
+	}
+	return nil
 }
 
 func syncDir(path string) error {
