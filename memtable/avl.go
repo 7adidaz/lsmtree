@@ -79,7 +79,7 @@ func (t *AVLTree) Put(key interfaces.Comparable, val []byte) {
 	t.count++
 }
 
-func (t *AVLTree) Floor(key interfaces.Comparable) []byte {
+func (t *AVLTree) Floor(key interfaces.Comparable) ([]byte, bool) {
 	curr := t.head
 	var candidate *Node
 
@@ -87,7 +87,7 @@ func (t *AVLTree) Floor(key interfaces.Comparable) []byte {
 		compareResult := curr.key.Compare(key)
 		switch compareResult {
 		case 0:
-			return curr.data
+			return curr.data, true
 		case 1:
 			curr = curr.left
 		default:
@@ -97,12 +97,12 @@ func (t *AVLTree) Floor(key interfaces.Comparable) []byte {
 	}
 
 	if candidate != nil {
-		return candidate.data
+		return candidate.data, true
 	}
-	return nil
+	return nil, false
 }
 
-func (t *AVLTree) Higher(key interfaces.Comparable) []byte {
+func (t *AVLTree) Higher(key interfaces.Comparable) ([]byte, bool) {
 	curr := t.head
 	var candidate *Node
 
@@ -118,9 +118,9 @@ func (t *AVLTree) Higher(key interfaces.Comparable) []byte {
 	}
 
 	if candidate != nil {
-		return candidate.data
+		return candidate.data, true
 	}
-	return nil
+	return nil, false
 }
 
 func (t *AVLTree) ToKVs() []*Entry {

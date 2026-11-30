@@ -102,27 +102,27 @@ func (s *SkipList) Put(key interfaces.Comparable, val []byte) {
 	s.count++
 }
 
-func (s *SkipList) Floor(key interfaces.Comparable) []byte {
+func (s *SkipList) Floor(key interfaces.Comparable) ([]byte, bool) {
 	prevNode := s.find(key)
 	if curr := prevNode[0].next[0]; curr != nil && curr.key.Compare(key) == 0 {
-		return curr.data
+		return curr.data, true
 	}
 	if prevNode[0] == s.head {
-		return nil
+		return nil, false
 	}
-	return prevNode[0].data
+	return prevNode[0].data, true
 }
 
-func (s *SkipList) Higher(key interfaces.Comparable) []byte {
+func (s *SkipList) Higher(key interfaces.Comparable) ([]byte, bool) {
 	prevNode := s.find(key)
 	curr := prevNode[0].next[0]
 	if curr != nil && curr.key.Compare(key) == 0 {
 		curr = curr.next[0]
 	}
 	if curr == nil {
-		return nil
+		return nil, false
 	}
-	return curr.data
+	return curr.data, true
 }
 
 func (s *SkipList) Clear() {

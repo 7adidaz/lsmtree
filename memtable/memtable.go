@@ -20,8 +20,8 @@ func NewMemTable(impl MemTableImplementation) *MemTable {
 type MemTableImplementation interface {
 	Get(key interfaces.Comparable) ([]byte, bool)
 	Put(key interfaces.Comparable, val []byte)
-	Floor(key interfaces.Comparable) []byte
-	Higher(key interfaces.Comparable) []byte
+	Floor(key interfaces.Comparable) ([]byte, bool)
+	Higher(key interfaces.Comparable) ([]byte, bool)
 	Clear()
 	Size() uint32
 	Len() int

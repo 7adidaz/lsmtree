@@ -128,9 +128,9 @@ func TestFloorInGaps(t *testing.T) {
 				m.Put(keys.NewIntKey(key), []byte{byte(key)})
 			}
 			for _, c := range cases {
-				got := m.Floor(keys.NewIntKey(c.key))
-				if !bytes.Equal(got, c.want) {
-					t.Errorf("Floor(%d) = %v, want %v", c.key, got, c.want)
+				got, ok := m.Floor(keys.NewIntKey(c.key))
+				if !bytes.Equal(got, c.want) || ok != (c.want != nil) {
+					t.Errorf("Floor(%d) = %v, %v; want %v, %v", c.key, got, ok, c.want, c.want != nil)
 				}
 			}
 		})
@@ -156,9 +156,9 @@ func TestHigherSkipsExactMatch(t *testing.T) {
 				m.Put(keys.NewIntKey(key), []byte{byte(key)})
 			}
 			for _, c := range cases {
-				got := m.Higher(keys.NewIntKey(c.key))
-				if !bytes.Equal(got, c.want) {
-					t.Errorf("Higher(%d) = %v, want %v", c.key, got, c.want)
+				got, ok := m.Higher(keys.NewIntKey(c.key))
+				if !bytes.Equal(got, c.want) || ok != (c.want != nil) {
+					t.Errorf("Higher(%d) = %v, %v; want %v, %v", c.key, got, ok, c.want, c.want != nil)
 				}
 			}
 		})

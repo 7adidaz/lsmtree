@@ -47,8 +47,8 @@ func (s *SparseIndex) Put(key interfaces.Comparable, h BlockHandle) {
 }
 
 func (s *SparseIndex) Floor(key interfaces.Comparable) (BlockHandle, bool) {
-	b := s.tree.Floor(key)
-	if b == nil {
+	b, ok := s.tree.Floor(key)
+	if !ok {
 		return BlockHandle{}, false
 	}
 	return blockHandleFromBytes(b), true
