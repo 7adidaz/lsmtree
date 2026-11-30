@@ -1,10 +1,15 @@
 package sparseindex
 
 import (
+	"bytes"
 	"encoding/binary"
+	"errors"
+	"fmt"
+	"io"
 
 	"main/interfaces"
 	"main/memtable"
+	"main/record"
 )
 
 type BlockHandle struct {
@@ -51,4 +56,30 @@ func (s *SparseIndex) Floor(key interfaces.Comparable) (BlockHandle, bool) {
 
 func (s *SparseIndex) Len() int {
 	return s.tree.Len()
+}
+
+func (s *SparseIndex) ToBytes() []byte {
+	buf := new(bytes.Buffer)
+	for _, kv := range s.tree.ToKVs() {
+		_ = record.WriteEntry(buf, kv.Key, kv.Value)
+	}
+	return buf.Bytes()
+}
+
+func FromBytes(data []byte) (*SparseIndex, error) {
+	s := New()
+	r := bytes.NewReader(data)
+	for {
+		key, payload, err := record.ReadEntry(r)
+		if errors.Is(err, io.EOF) {
+			return s, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		if len(payload) != 8 {
+			return nil, fmt.Errorf("sparseindex: handle is %d bytes, want 8", len(payload))
+		}
+		s.tree.Put(key, payload)
+	}
 }

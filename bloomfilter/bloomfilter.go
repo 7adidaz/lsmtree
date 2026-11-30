@@ -1,6 +1,8 @@
 package bloomfilter
 
 import (
+	"encoding/binary"
+	"errors"
 	"main/interfaces"
 	"math"
 )
@@ -30,6 +32,47 @@ func NewBloomFilter(expectedItems uint32, falsePositiveRate float64) *BloomFilte
 		buckets:   make([]uint64, (m+63)/64),
 		numHashes: k,
 	}
+}
+
+func (b *BloomFilter) ToBytes() []byte {
+	buf := make([]byte, 8+8*len(b.buckets))
+	binary.BigEndian.PutUint32(buf[0:4], b.size)
+	binary.BigEndian.PutUint32(buf[4:8], b.numHashes)
+	for i, bucket := range b.buckets {
+		binary.BigEndian.PutUint64(buf[8+i*8:], bucket)
+	}
+	return buf
+}
+
+func FromBytes(data []byte) (*BloomFilter, error) {
+	if len(data) < 8 {
+		return nil, errors.New("bloomfilter: data too short")
+	}
+	size := binary.BigEndian.Uint32(data[0:4])
+	numHashes := binary.BigEndian.Uint32(data[4:8])
+	if size == 0 {
+		return nil, errors.New("bloomfilter: size is zero")
+	}
+
+	if numHashes == 0 {
+		return nil, errors.New("bloomfilter: numHashes is zero")
+	}
+
+	numBuckets := (int(size) + 63) / 64
+	if len(data) != 8+8*numBuckets {
+		return nil, errors.New("bloomfilter: data length does not match size")
+	}
+
+	buckets := make([]uint64, numBuckets)
+	for i := range buckets {
+		buckets[i] = binary.BigEndian.Uint64(data[8+i*8:])
+	}
+
+	return &BloomFilter{
+		size:      size,
+		buckets:   buckets,
+		numHashes: numHashes,
+	}, nil
 }
 
 func (b *BloomFilter) Insert(key interfaces.Comparable) {

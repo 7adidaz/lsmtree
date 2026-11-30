@@ -35,6 +35,43 @@ func TestBasic(t *testing.T) {
 	}
 }
 
+func TestToBytesFromBytesRoundTrip(t *testing.T) {
+	written := bloomfilter.NewBloomFilter(100, 0.01)
+	for i := range uint32(100) {
+		written.Insert(keys.NewIntKey(i * 3))
+	}
+
+	read, err := bloomfilter.FromBytes(written.ToBytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// the decoded filter must answer exactly like the original, for
+	// members and non-members alike
+	for i := range uint32(300) {
+		k := keys.NewIntKey(i)
+		if got, want := read.Contains(k), written.Contains(k); got != want {
+			t.Errorf("Contains(%d) = %v after round trip, want %v", i, got, want)
+		}
+	}
+}
+
+func TestFromBytesRejectsCorruptData(t *testing.T) {
+	full := bloomfilter.NewBloomFilter(10, 0.01).ToBytes()
+
+	for name, data := range map[string][]byte{
+		"empty":            nil,
+		"short header":     full[:4],
+		"truncated bucket": full[:len(full)-3],
+		"zero size":        make([]byte, 8),
+		"zero numHashes":   append([]byte{0, 0, 0, 64, 0, 0, 0, 0}, make([]byte, 8)...),
+	} {
+		if _, err := bloomfilter.FromBytes(data); err == nil {
+			t.Errorf("FromBytes accepted %s data", name)
+		}
+	}
+}
+
 func TestProbability(t *testing.T) {
 	entriesNumb := 7000
 	bf := bloomfilter.NewBloomFilter(10000, 0.5)
