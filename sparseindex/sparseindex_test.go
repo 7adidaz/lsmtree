@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"testing"
 
+	"main/corrupttest"
 	"main/keys"
 )
 
@@ -46,4 +47,9 @@ func TestFromBytesRejectsCorruptData(t *testing.T) {
 	if _, err := FromBytes(full[:len(full)-3]); err == nil {
 		t.Error("FromBytes accepted a truncated record")
 	}
+
+	corrupttest.NeverPanics(t, full, func(data []byte) error {
+		_, err := FromBytes(data)
+		return err
+	})
 }

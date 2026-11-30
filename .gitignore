@@ -3,7 +3,8 @@ data/*
 .DS_Store
 # third-party engines cloned locally for the docs/comparisons series
 references/
-docs/
+docs/*
+!docs/sstable-format.md
 .vscode/
 /infra
 lsm-tree

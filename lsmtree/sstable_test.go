@@ -9,42 +9,40 @@ import (
 	"testing"
 
 	"main/bloomfilter"
+	"main/corrupttest"
 	"main/keys"
 	"main/memtable"
 	"main/sparseindex"
 )
 
-func TestWriteEntries(t *testing.T) {
+func TestWriteBlocks(t *testing.T) {
 	mt := memtable.NewMemTable(memtable.NewAVLTree())
 	mt.Put(keys.NewIntKey(1), []byte("value1"))
 	mt.Put(keys.NewIntKey(2), []byte("value2"))
 	mt.Put(keys.NewIntKey(1), []byte{0x7f})
 
-	data, err := writeEntries(mt.ToKVs(), nil, nil, 0)
-	if err != nil {
-		t.Fatal(err)
-	}
+	// sampling 2 keeps both entries in one block
+	data := writeBlocks(mt.ToKVs(), bloomfilter.NewBloomFilter(2, 0.01), sparseindex.New(), 2)
 
-	//  key->type-value|value len|value|key->type-value|value len|data
-	//  (00)00000001   |00000001 |7f   |(00)00000002   |00000006 |76616c756532
-	expected := "0000000001000000017f00000000020000000676616c756532"
+	//  frame: crc32c |payload len| payload (entries in record.WriteEntry's layout)
+	//  89a5b50a      |00000019   | 0000000001000000017f00000000020000000676616c756532
+	expected := "89a5b50a000000190000000001000000017f00000000020000000676616c756532"
 	if hex.EncodeToString(data) != expected {
 		t.Errorf("Output of the flush doesn't match expected value")
 	}
 }
 
-func TestWriteEntriesIndexesBlockStarts(t *testing.T) {
+func TestWriteBlocksIndexesBlockStarts(t *testing.T) {
 	mt := memtable.NewMemTable(memtable.NewAVLTree())
 	mt.Put(keys.NewIntKey(1), []byte{0x7f})
 	mt.Put(keys.NewIntKey(2), []byte("value2"))
 
 	index := sparseindex.New()
-	if _, err := writeEntries(mt.ToKVs(), nil, index, 1); err != nil {
-		t.Fatal(err)
-	}
+	writeBlocks(mt.ToKVs(), bloomfilter.NewBloomFilter(2, 0.01), index, 1)
 
-	// the first record is 10 bytes, so key 2 starts at offset 10
-	for key, want := range map[uint32]int{1: 0, 2: 10} {
+	// block 1 is an 8-byte frame header plus one 10-byte record,
+	// so key 2's block starts at offset 18
+	for key, want := range map[uint32]int{1: 0, 2: 18} {
 		h, ok := index.Floor(keys.NewIntKey(key))
 		if !ok || h.Start != want {
 			t.Errorf("index handle for key %d = %+v (found %v), want start %d", key, h, ok, want)
@@ -59,10 +57,9 @@ func TestWriteThenLoadRebuildsSameState(t *testing.T) {
 	}
 	entries := mt.ToKVs()
 
-	written := sparseindex.New()
-	bloomFilter := bloomfilter.NewBloomFilter(uint32(len(entries)), 0.01)
 	buf := new(bytes.Buffer)
-	if err := writeSSTable(buf, entries, bloomFilter, written, 3); err != nil {
+	_, written, err := writeSSTable(buf, entries, sstableOptions{sparsityFactor: 3, falsePositiveRate: 0.01})
+	if err != nil {
 		t.Fatal(err)
 	}
 
@@ -97,6 +94,39 @@ func TestWriteThenLoadRebuildsSameState(t *testing.T) {
 			t.Errorf("Find for key %d returned %d bytes, want %d", i, len(payload), i*50+1)
 		}
 	}
+}
+
+// A flip anywhere must surface as an error, never as a wrong answer.
+func TestSSTableDetectsCorruption(t *testing.T) {
+	mt := memtable.NewMemTable(memtable.NewAVLTree())
+	for i := range 10 {
+		mt.Put(keys.NewStringKey(fmt.Sprintf("key-%d", i)), []byte{byte(i)})
+	}
+	entries := mt.ToKVs()
+
+	buf := new(bytes.Buffer)
+	if _, _, err := writeSSTable(buf, entries, sstableOptions{sparsityFactor: 3, falsePositiveRate: 0.01}); err != nil {
+		t.Fatal(err)
+	}
+
+	path := filepath.Join(t.TempDir(), fileName(sstablePrefix, 1, ""))
+	corrupttest.DetectsBitFlips(t, buf.Bytes(), func(data []byte) error {
+		if err := os.WriteFile(path, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		table, err := loadSSTable(path, 1)
+		if err != nil {
+			return err
+		}
+		defer table.Close()
+
+		for _, entry := range entries {
+			if _, err := table.Find(entry.Key); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 func TestOpenSSTableRejectsBadFooter(t *testing.T) {

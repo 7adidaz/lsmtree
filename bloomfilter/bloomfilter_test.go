@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/binary"
 	"main/bloomfilter"
+	"main/corrupttest"
 	"main/keys"
 	"testing"
 )
@@ -70,6 +71,13 @@ func TestFromBytesRejectsCorruptData(t *testing.T) {
 			t.Errorf("FromBytes accepted %s data", name)
 		}
 	}
+
+	decode := func(data []byte) error {
+		_, err := bloomfilter.FromBytes(data)
+		return err
+	}
+	corrupttest.DetectsTruncation(t, full, decode)
+	corrupttest.NeverPanics(t, full, decode)
 }
 
 func TestProbability(t *testing.T) {

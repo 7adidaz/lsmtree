@@ -8,6 +8,8 @@
 ## Serialization
 
 - Integers are big-endian on disk.
+- On-disk payloads that must survive crashes are CRC32C-framed; the frame
+  format lives in `lsmtree/framing.go`.
 - A component that lives in a file owns its encoding: `ToBytes() []byte`
   method, package-level `FromBytes(data []byte) (*T, error)`.
 - `FromBytes` reads untrusted bytes: validate lengths and invariants, return
@@ -18,8 +20,10 @@
 
 - `save`/`load`: durable file operations (create, fsync, rename / open,
   locate, parse).
-- `write`/`read`: bytes through an `io.Writer` or at file offsets.
+- `write`/`read`: bytes through an `io.Writer`, into a returned buffer, or
+  at file offsets.
 - `ToBytes`/`FromBytes`: memory <-> bytes, no I/O.
+- `verify`: integrity check of bytes already in memory, no copying.
 
 ## Size vs Len
 

@@ -105,8 +105,8 @@ func TestWALReplayRejectsCorruptFrame(t *testing.T) {
 
 	mt := memtable.NewMemTable(memtable.NewAVLTree())
 	err = (&WriteAheadLog{dataLocation: path}).Replay(mt)
-	if !errors.Is(err, errCorruptWAL) {
-		t.Fatalf("Replay returned %v, want errCorruptWAL", err)
+	if !errors.Is(err, errCorruptFrame) {
+		t.Fatalf("Replay returned %v, want errCorruptFrame", err)
 	}
 	if mt.Len() != 0 {
 		t.Errorf("replayed %d records from a corrupt log, want 0", mt.Len())
