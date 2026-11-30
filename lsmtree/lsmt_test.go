@@ -320,7 +320,9 @@ func TestDeleteSurvivesFlushIntoOlderSSTable(t *testing.T) {
 		t.Fatalf("expected the value and the tombstone in separate SSTables, got %d", len(lsm.tables()))
 	}
 
-	got, found, err := lsm.Get(victim)
+	reopened := openLSM(t, dir, threshold, 2)
+	defer reopened.Close()
+	got, found, err := reopened.Get(victim)
 	if err != nil {
 		t.Fatalf("Get failed: %v", err)
 	}
@@ -391,7 +393,9 @@ func TestRecoveredWritesDoNotShadowNewerSSTable(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got, _, err := second.Get(k)
+	third := openLSM(t, dir, threshold, 1)
+	defer third.Close()
+	got, _, err := third.Get(k)
 	if err != nil {
 		t.Fatal(err)
 	}

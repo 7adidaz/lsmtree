@@ -36,7 +36,7 @@ Ordered by dependency: earlier items unblock later ones.
 2. **SSTable format** ([file layout](docs/sstable-format.md))
    - [x] Serialize the bloom filter and sparse index (`ToBytes`/`FromBytes`)
    - [x] Footer pointing at filter + index blocks; open reads footer instead of scanning
-   - [ ] Keep SSTables open (persistent reader per table)
+   - [x] Keep SSTables open (persistent reader per table)
 3. **Read path**
    - [ ] Iterator stack: per-block → per-table → merging iterator
    - [ ] Hot-metadata caching (index/filter blocks)

@@ -34,6 +34,7 @@ const footerSize = 12
 type SSTable struct {
 	id           uint64
 	dataLocation string
+	file         *os.File
 	sparseIndex  *sparseindex.SparseIndex
 	bloomfilter  *bloomfilter.BloomFilter
 }
@@ -55,7 +56,12 @@ func saveSSTable(dataPath string, id uint64, mt *memtable.MemTable, opts sstable
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
+	ok := false
+	defer func() {
+		if !ok {
+			f.Close()
+		}
+	}()
 
 	if err := writeSSTable(f, entries, bloomFilter, sparseIndex, opts.sparsityFactor); err != nil {
 		return nil, err
@@ -74,9 +80,11 @@ func saveSSTable(dataPath string, id uint64, mt *memtable.MemTable, opts sstable
 		return nil, err
 	}
 
+	ok = true
 	return &SSTable{
 		id:           id,
 		dataLocation: path,
+		file:         f,
 		sparseIndex:  sparseIndex,
 		bloomfilter:  bloomFilter,
 	}, nil
@@ -166,7 +174,12 @@ func loadSSTable(path string, id uint64) (*SSTable, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer f.Close()
+	ok := false
+	defer func() {
+		if !ok {
+			f.Close()
+		}
+	}()
 
 	info, err := f.Stat()
 	if err != nil {
@@ -203,12 +216,18 @@ func loadSSTable(path string, id uint64) (*SSTable, error) {
 		return nil, err
 	}
 
+	ok = true
 	return &SSTable{
 		id:           id,
 		dataLocation: path,
+		file:         f,
 		sparseIndex:  sparseIndex,
 		bloomfilter:  bloomFilter,
 	}, nil
+}
+
+func (t *SSTable) Close() error {
+	return t.file.Close()
 }
 
 func readFooter(f *os.File, size int64) (filterLen, indexLen int64, err error) {
@@ -259,13 +278,7 @@ func (t *SSTable) Find(key interfaces.Comparable) ([]byte, error) {
 
 func (t *SSTable) readBlock(h sparseindex.BlockHandle) (*bytes.Reader, error) {
 	buffer := make([]byte, h.Size)
-	f, err := os.Open(t.dataLocation)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-
-	if _, err := f.ReadAt(buffer, int64(h.Start)); err != nil {
+	if _, err := t.file.ReadAt(buffer, int64(h.Start)); err != nil {
 		return nil, err
 	}
 

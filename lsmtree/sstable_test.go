@@ -75,6 +75,7 @@ func TestWriteThenLoadRebuildsSameState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer table.Close()
 
 	for i := range 100 {
 		k := keys.NewStringKey(fmt.Sprintf("key-%03d", i))

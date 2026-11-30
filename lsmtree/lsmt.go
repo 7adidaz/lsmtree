@@ -66,6 +66,7 @@ func NewLSMTree(dataPath string, maxMemtableBytes uint32, sparsityFactor uint32,
 
 	if err := lsm.recover(); err != nil {
 		lsm.closeWALs()
+		lsm.closeSSTables()
 		return nil, err
 	}
 
@@ -300,6 +301,7 @@ func (l *LSM) flush(lm *loggedMemtable) error {
 	return lm.discard()
 }
 
+// Close releases all file handles; no Gets during or after it.
 func (l *LSM) Close() error {
 	close(l.flushCh)
 	<-l.flusherDone
@@ -307,7 +309,15 @@ func (l *LSM) Close() error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	return l.closeWALs()
+	return errors.Join(l.closeWALs(), l.closeSSTables())
+}
+
+func (l *LSM) closeSSTables() error {
+	var errs []error
+	for _, t := range l.sstables {
+		errs = append(errs, t.Close())
+	}
+	return errors.Join(errs...)
 }
 
 func (l *LSM) closeWALs() error {
