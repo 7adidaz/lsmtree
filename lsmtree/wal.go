@@ -43,11 +43,12 @@ func (w *WriteAheadLog) Close() error {
 	return w.file.Close()
 }
 
+// Remove is safe to retry.
 func (w *WriteAheadLog) Remove() error {
-	if err := w.file.Close(); err != nil {
+	if err := w.file.Close(); err != nil && !errors.Is(err, os.ErrClosed) {
 		return err
 	}
-	if err := os.Remove(w.dataLocation); err != nil {
+	if err := os.Remove(w.dataLocation); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	return syncDir(filepath.Dir(w.dataLocation))

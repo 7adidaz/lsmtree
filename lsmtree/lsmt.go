@@ -283,7 +283,17 @@ func (l *LSM) runFlusher() {
 	}
 }
 
+// flush is safe to retry: an already-saved SSTable is not saved again.
 func (l *LSM) flush(lm *loggedMemtable) error {
+	byID := func(t *SSTable, id uint64) int { return cmp.Compare(t.id, id) }
+
+	l.mu.RLock()
+	_, saved := slices.BinarySearchFunc(l.sstables, lm.id, byID)
+	l.mu.RUnlock()
+	if saved {
+		return lm.discard()
+	}
+
 	table, err := saveSSTable(l.dataPath, lm.id, lm.memTable, l.opts)
 	if err != nil {
 		return err
@@ -291,9 +301,7 @@ func (l *LSM) flush(lm *loggedMemtable) error {
 
 	l.mu.Lock()
 	// Insert by ID (flushes finish out of order); Clip keeps readers' snapshots intact.
-	i, _ := slices.BinarySearchFunc(l.sstables, table.id, func(t *SSTable, id uint64) int {
-		return cmp.Compare(t.id, id)
-	})
+	i, _ := slices.BinarySearchFunc(l.sstables, table.id, byID)
 	l.sstables = slices.Insert(slices.Clip(l.sstables), i, table)
 	l.frozen = slices.DeleteFunc(l.frozen, func(other *loggedMemtable) bool { return other == lm })
 	l.mu.Unlock()

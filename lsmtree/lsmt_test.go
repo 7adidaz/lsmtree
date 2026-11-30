@@ -438,6 +438,33 @@ func TestFlushOrderDoesNotChangeReadOrder(t *testing.T) {
 	}
 }
 
+func TestFlushRetryAfterFailedDiscard(t *testing.T) {
+	lsm := openLSM(t, t.TempDir(), 100, 1)
+	defer lsm.Close()
+	k := keys.NewStringKey("k")
+
+	lm, err := lsm.nextLoggedMemtable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	lm.memTable.Put(k, (&record.Record{Type: record.RecordValue, Value: []byte("v")}).ToBytes())
+
+	// the second flush stands in for a retry after a failed discard
+	for attempt := range 2 {
+		if err := lsm.flush(lm); err != nil {
+			t.Fatalf("flush attempt %d: %v", attempt+1, err)
+		}
+	}
+
+	if got := len(lsm.tables()); got != 1 {
+		t.Errorf("retry left %d SSTables, want 1", got)
+	}
+	got, found, err := lsm.Get(k)
+	if err != nil || !found || string(got) != "v" {
+		t.Errorf("Get = %q, %v, %v; want \"v\", true, nil", got, found, err)
+	}
+}
+
 func TestNewLSMTreeRejectsBadOptions(t *testing.T) {
 	cases := []struct {
 		name              string
