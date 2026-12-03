@@ -41,6 +41,7 @@ func TestFromBytesRejectsCorruptData(t *testing.T) {
 	full := func() []byte {
 		s := New()
 		s.Put(keys.NewIntKey(7), BlockHandle{Start: 0, Size: 42})
+		s.Put(keys.NewIntKey(9), BlockHandle{Start: 42, Size: 42})
 		return s.ToBytes()
 	}()
 
@@ -52,4 +53,26 @@ func TestFromBytesRejectsCorruptData(t *testing.T) {
 		_, err := FromBytes(data)
 		return err
 	})
+}
+
+func TestFromBytesRejectsUnsortedKeys(t *testing.T) {
+	for name, order := range map[string][]uint32{
+		"descending": {9, 7},
+		"duplicate":  {7, 7},
+	} {
+		s := New()
+		for i, k := range order {
+			s.Put(keys.NewIntKey(k), BlockHandle{Start: i * 42, Size: 42})
+		}
+		if _, err := FromBytes(s.ToBytes()); err == nil {
+			t.Errorf("FromBytes accepted %s keys", name)
+		}
+	}
+
+	mixed := New()
+	mixed.Put(keys.NewIntKey(7), BlockHandle{Start: 0, Size: 42})
+	mixed.Put(keys.NewStringKey("a"), BlockHandle{Start: 42, Size: 42})
+	if _, err := FromBytes(mixed.ToBytes()); err == nil {
+		t.Error("FromBytes accepted mixed key types")
+	}
 }

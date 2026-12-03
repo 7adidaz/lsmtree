@@ -6,14 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"reflect"
+	"sort"
 
 	"main/interfaces"
-	"main/memtable"
 	"main/record"
 )
 
 type BlockHandle struct {
-	// Key is build-time only; not serialized.
 	Key   interfaces.Comparable
 	Start int
 	Size  int
@@ -35,33 +35,47 @@ func blockHandleFromBytes(b []byte) BlockHandle {
 
 // SparseIndex maps each sampled key to the handle of the block it starts.
 type SparseIndex struct {
-	tree memtable.MemTableImplementation
+	handles []BlockHandle
 }
 
 func New() *SparseIndex {
-	return &SparseIndex{tree: memtable.NewAVLTree()}
+	return &SparseIndex{}
 }
 
+// Keys must arrive in ascending order.
 func (s *SparseIndex) Put(key interfaces.Comparable, h BlockHandle) {
-	s.tree.Put(key, h.toBytes())
+	h.Key = key
+	s.handles = append(s.handles, h)
+}
+
+// FloorIndex returns -1 if key sorts before every handle.
+func (s *SparseIndex) FloorIndex(key interfaces.Comparable) int {
+	return sort.Search(len(s.handles), func(i int) bool {
+		return s.handles[i].Key.Compare(key) > 0
+	}) - 1
 }
 
 func (s *SparseIndex) Floor(key interfaces.Comparable) (BlockHandle, bool) {
-	b, ok := s.tree.Floor(key)
-	if !ok {
+	i := s.FloorIndex(key)
+	if i < 0 {
 		return BlockHandle{}, false
 	}
-	return blockHandleFromBytes(b), true
+	return s.handles[i], true
+}
+
+// Callers must not modify the returned slice.
+func (s *SparseIndex) Handles() []BlockHandle {
+	return s.handles
 }
 
 func (s *SparseIndex) Len() int {
-	return s.tree.Len()
+	return len(s.handles)
 }
 
 func (s *SparseIndex) ToBytes() []byte {
 	buf := new(bytes.Buffer)
-	for _, kv := range s.tree.ToKVs() {
-		_ = record.WriteEntry(buf, kv.Key, kv.Value)
+	for _, h := range s.handles {
+		_ = record.WriteEntry(buf, h.Key, h.toBytes())
 	}
 	return buf.Bytes()
 }
@@ -80,6 +94,17 @@ func FromBytes(data []byte) (*SparseIndex, error) {
 		if len(payload) != 8 {
 			return nil, fmt.Errorf("sparseindex: handle is %d bytes, want 8", len(payload))
 		}
-		s.tree.Put(key, payload)
+
+		// FloorIndex binary-searches, so keys must be one type and ascending.
+		if n := len(s.handles); n > 0 {
+			prev := s.handles[n-1].Key
+			if reflect.TypeOf(prev) != reflect.TypeOf(key) {
+				return nil, errors.New("sparseindex: mixed key types")
+			}
+			if prev.Compare(key) >= 0 {
+				return nil, errors.New("sparseindex: keys are not strictly ascending")
+			}
+		}
+		s.Put(key, blockHandleFromBytes(payload))
 	}
 }
