@@ -74,6 +74,14 @@ func TestWriteThenLoadRebuildsSameState(t *testing.T) {
 	}
 	defer table.Close()
 
+	first, last := entries[0].Key, entries[len(entries)-1].Key
+	if table.minKey == nil || table.minKey.Compare(first) != 0 {
+		t.Errorf("minKey = %v, want %v", table.minKey, first)
+	}
+	if table.maxKey == nil || table.maxKey.Compare(last) != 0 {
+		t.Errorf("maxKey = %v, want %v", table.maxKey, last)
+	}
+
 	for i := range 100 {
 		k := keys.NewStringKey(fmt.Sprintf("key-%03d", i))
 		if !table.bloomfilter.Contains(k) {
@@ -93,6 +101,13 @@ func TestWriteThenLoadRebuildsSameState(t *testing.T) {
 		if len(payload) != i*50+1 {
 			t.Errorf("Find for key %d returned %d bytes, want %d", i, len(payload), i*50+1)
 		}
+	}
+}
+
+func TestWriteSSTableRejectsEmpty(t *testing.T) {
+	_, _, err := writeSSTable(new(bytes.Buffer), nil, sstableOptions{sparsityFactor: 3, falsePositiveRate: 0.01})
+	if err == nil {
+		t.Error("writeSSTable accepted an empty table")
 	}
 }
 
@@ -141,7 +156,7 @@ func TestOpenSSTableRejectsBadFooter(t *testing.T) {
 	}
 
 	path = filepath.Join(dir, "bad-version")
-	if err := os.WriteFile(path, make([]byte, 12), 0o600); err != nil {
+	if err := os.WriteFile(path, make([]byte, footerSize), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := loadSSTable(path, 1); err == nil {

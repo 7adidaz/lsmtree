@@ -3,7 +3,8 @@
 ``` text
 [data]    sorted entries, one frame per block
 [filter]  bloom filter over every key in the table, one frame
-[index]   sparse index: every sampling-th key -> block start+size, one frame
+[index]   sparse index: every sampling-th key -> block start+size, then
+          max key -> end of data; one frame
 [footer]  filterLen uint32 | indexLen uint32 | version uint32
 ```
 
@@ -19,7 +20,7 @@ saveSSTable
  (1) create sstable_N.tmp
  (2) writeSSTable:
       (2a) writeBlocks ────────────▶ [data]   one CRC frame per block
-            └ fills filter + index
+            └ fills filter + index, seals the index with the max key
       (2b) filter.ToBytes ─────────▶ [filter] one CRC frame
       (2c) index.ToBytes ──────────▶ [index]  one CRC frame
       (2d) writeFooter ────────────▶ [footer]
@@ -33,10 +34,13 @@ saveSSTable
 ``` text
 loadSSTable
  (1) open, stat
- (2) readFooter            ◀── read FIRST: it locates the other sections
- (3) compute section offsets (backwards from the footer)
- (4) readFrameAt ─▶ bloomfilter.FromBytes ◀── [filter]
- (5) readFrameAt ─▶ sparseindex.FromBytes ◀── [index]
+ (2) loadMetadata:
+      (2a) read the footer FIRST: it locates the other sections
+      (2b) compute section offsets (backwards from the footer)
+      (2c) readFrameAt ─▶ bloomfilter.FromBytes ◀── [filter]
+      (2d) readFrameAt ─▶ sparseindex.FromBytes ◀── [index]
+     min key = the first index key (the smallest key is always sampled)
+     max key = the index's end handle
 
 per Get, lazily:
  Find ─▶ (1) bloom filter? sparse-index floor?

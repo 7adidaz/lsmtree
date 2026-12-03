@@ -20,26 +20,17 @@ import (
 //
 //	[data]   sorted entries, one frame per block (see writeBlocks)
 //	[filter] bloom filter over every key, one frame
-//	[index]  sparse index: every sampling-th key -> block start+size, one frame
+//	[index]  sparse index: every sampling-th key -> block start+size, then
+//	         max key -> end of data; one frame
 //	[footer] filterLen uint32 | indexLen uint32 | version uint32
 //
 // Frames are CRC32C-checked (see framing.go); footer lengths include the
 // frame header.
 // The data section starts at offset 0, so index handles are file offsets.
 
-// unknown versions are rejected.
-const sstableFormatVersion uint32 = 2
+const sstableFormatVersion uint32 = 3
 
-// footerSize is the footer's fixed length.
 const footerSize = 12
-
-type SSTable struct {
-	id           uint64
-	dataLocation string
-	file         *os.File
-	sparseIndex  *sparseindex.SparseIndex
-	bloomfilter  *bloomfilter.BloomFilter
-}
 
 type sstableOptions struct {
 	maxMemtableBytes  uint32
@@ -47,7 +38,36 @@ type sstableOptions struct {
 	falsePositiveRate float64
 }
 
+type SSTable struct {
+	id             uint64
+	dataLocation   string
+	file           *os.File
+	sparseIndex    *sparseindex.SparseIndex
+	bloomfilter    *bloomfilter.BloomFilter
+	minKey, maxKey interfaces.Comparable
+}
+
+func newSSTable(id uint64, path string, f *os.File,
+	filter *bloomfilter.BloomFilter,
+	index *sparseindex.SparseIndex) *SSTable {
+
+	return &SSTable{
+		id:           id,
+		dataLocation: path,
+		file:         f,
+		sparseIndex:  index,
+		bloomfilter:  filter,
+		minKey:       index.MinKey(),
+		maxKey:       index.MaxKey(),
+	}
+}
+
+func (t *SSTable) Close() error {
+	return t.file.Close()
+}
+
 // ---- write path ----
+
 func saveSSTable(dataPath string, id uint64, mt *memtable.MemTable, opts sstableOptions) (*SSTable, error) {
 	tmpPath := filepath.Join(dataPath, fileName(sstablePrefix, id, ".tmp"))
 	f, err := os.Create(tmpPath)
@@ -80,17 +100,14 @@ func saveSSTable(dataPath string, id uint64, mt *memtable.MemTable, opts sstable
 	}
 
 	ok = true
-	return &SSTable{
-		id:           id,
-		dataLocation: path,
-		file:         f,
-		sparseIndex:  sparseIndex,
-		bloomfilter:  bloomFilter,
-	}, nil
+	return newSSTable(id, path, f, bloomFilter, sparseIndex), nil
 }
 
-// writeSSTable returns the bloom filter and sparse index it built.
 func writeSSTable(w io.Writer, entries []*memtable.Entry, opts sstableOptions) (*bloomfilter.BloomFilter, *sparseindex.SparseIndex, error) {
+	if len(entries) == 0 {
+		return nil, nil, errors.New("sstable: no entries to write")
+	}
+
 	bloomFilter := bloomfilter.NewBloomFilter(uint32(len(entries)), opts.falsePositiveRate)
 	index := sparseindex.New()
 
@@ -99,25 +116,25 @@ func writeSSTable(w io.Writer, entries []*memtable.Entry, opts sstableOptions) (
 		return nil, nil, err
 	}
 
-	filterBytes := bloomFilter.ToBytes()
-	if err := writeFrame(w, filterBytes); err != nil {
+	writeMeta := func(payload []byte) (int, error) {
+		return frameHeaderSize + len(payload), writeFrame(w, payload)
+	}
+
+	filterSize, err := writeMeta(bloomFilter.ToBytes())
+	if err != nil {
+		return nil, nil, err
+	}
+	indexSize, err := writeMeta(index.ToBytes())
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := writeFooter(w, filterSize, indexSize); err != nil {
 		return nil, nil, err
 	}
 
-	indexBytes := index.ToBytes()
-	if err := writeFrame(w, indexBytes); err != nil {
-		return nil, nil, err
-	}
-
-	filterLen := frameHeaderSize + len(filterBytes)
-	indexLen := frameHeaderSize + len(indexBytes)
-	if err := writeFooter(w, filterLen, indexLen); err != nil {
-		return nil, nil, err
-	}
 	return bloomFilter, index, nil
 }
 
-// writeBlocks frames sampling entries per block and fills bloomFilter and index.
 func writeBlocks(entries []*memtable.Entry,
 	bloomFilter *bloomfilter.BloomFilter,
 	index *sparseindex.SparseIndex,
@@ -150,6 +167,7 @@ func writeBlocks(entries []*memtable.Entry,
 	}
 
 	indexBlocks(index, blocks, buf.Len())
+	index.Seal(entries[len(entries)-1].Key, buf.Len())
 	return buf.Bytes()
 }
 
@@ -166,19 +184,17 @@ func indexBlocks(index *sparseindex.SparseIndex, blocks []sparseindex.BlockHandl
 	}
 }
 
-func writeFooter(w io.Writer, filterLen, indexLen int) error {
-	footer := make([]byte, footerSize)
-	binary.BigEndian.PutUint32(footer[0:4], uint32(filterLen))
-	binary.BigEndian.PutUint32(footer[4:8], uint32(indexLen))
-	binary.BigEndian.PutUint32(footer[8:12], sstableFormatVersion)
-	_, err := w.Write(footer)
+func writeFooter(w io.Writer, filterSize, indexSize int) error {
+	b := make([]byte, footerSize)
+	binary.BigEndian.PutUint32(b[0:4], uint32(filterSize))
+	binary.BigEndian.PutUint32(b[4:8], uint32(indexSize))
+	binary.BigEndian.PutUint32(b[8:12], sstableFormatVersion)
+	_, err := w.Write(b)
 	return err
 }
 
 // ---- read path ----
 
-// loadSSTable reads the footer and rebuilds the bloom filter and sparse
-// index from their sections; the data section is only read on Find.
 func loadSSTable(path string, id uint64) (*SSTable, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -195,77 +211,63 @@ func loadSSTable(path string, id uint64) (*SSTable, error) {
 	if err != nil {
 		return nil, err
 	}
-	size := info.Size()
 
-	filterLen, indexLen, err := readFooter(f, size)
+	bloomFilter, sparseIndex, err := loadMetadata(f, info.Size())
 	if err != nil {
-		return nil, fmt.Errorf("sstable %s: footer: %w", path, err)
-	}
-
-	indexStart := size - footerSize - indexLen
-	filterStart := indexStart - filterLen
-	if filterStart < 0 {
-		return nil, fmt.Errorf("sstable %s: footer: section lengths exceed file size", path)
-	}
-
-	// Corruption fails the load; a future repair tool will rebuild both.
-	bloomFilter, err := loadFilter(f, filterStart, filterLen)
-	if err != nil {
-		return nil, fmt.Errorf("sstable %s: filter: %w", path, err)
-	}
-
-	sparseIndex, err := loadIndex(f, indexStart, indexLen)
-	if err != nil {
-		return nil, fmt.Errorf("sstable %s: index: %w", path, err)
+		return nil, fmt.Errorf("sstable %s: %w", path, err)
 	}
 
 	ok = true
-	return &SSTable{
-		id:           id,
-		dataLocation: path,
-		file:         f,
-		sparseIndex:  sparseIndex,
-		bloomfilter:  bloomFilter,
-	}, nil
+	return newSSTable(id, path, f, bloomFilter, sparseIndex), nil
 }
 
-func readFooter(f *os.File, size int64) (filterLen, indexLen int64, err error) {
+// Corruption fails the load; a future repair tool will rebuild the filter and index.
+func loadMetadata(f *os.File, size int64) (*bloomfilter.BloomFilter, *sparseindex.SparseIndex, error) {
 	if size < footerSize {
-		return 0, 0, errors.New("file too small for footer")
+		return nil, nil, errors.New("footer: file too small")
 	}
 
 	footer := make([]byte, footerSize)
 	if _, err := f.ReadAt(footer, size-footerSize); err != nil {
-		return 0, 0, err
+		return nil, nil, fmt.Errorf("footer: %w", err)
 	}
 	if v := binary.BigEndian.Uint32(footer[8:12]); v != sstableFormatVersion {
-		return 0, 0, fmt.Errorf("unknown format version %d", v)
+		return nil, nil, fmt.Errorf("footer: unknown format version %d", v)
 	}
 
-	filterLen = int64(binary.BigEndian.Uint32(footer[0:4]))
-	indexLen = int64(binary.BigEndian.Uint32(footer[4:8]))
-	return filterLen, indexLen, nil
-}
+	filterSize := int64(binary.BigEndian.Uint32(footer[0:4]))
+	indexSize := int64(binary.BigEndian.Uint32(footer[4:8]))
+	indexStart := size - footerSize - indexSize
+	filterStart := indexStart - filterSize
+	if filterStart < 0 {
+		return nil, nil, errors.New("footer: lengths exceed file size")
+	}
 
-func loadFilter(f *os.File, start, length int64) (*bloomfilter.BloomFilter, error) {
-	b, err := readFrameAt(f, start, length)
+	filterBytes, err := readFrameAt(f, filterStart, filterSize)
 	if err != nil {
-		return nil, err
+		return nil, nil, fmt.Errorf("filter: %w", err)
 	}
-	return bloomfilter.FromBytes(b)
-}
-
-func loadIndex(f *os.File, start, length int64) (*sparseindex.SparseIndex, error) {
-	b, err := readFrameAt(f, start, length)
+	bloomFilter, err := bloomfilter.FromBytes(filterBytes)
 	if err != nil {
-		return nil, err
+		return nil, nil, fmt.Errorf("filter: %w", err)
 	}
-	return sparseindex.FromBytes(b)
+
+	indexBytes, err := readFrameAt(f, indexStart, indexSize)
+	if err != nil {
+		return nil, nil, fmt.Errorf("index: %w", err)
+	}
+	sparseIndex, err := sparseindex.FromBytes(indexBytes)
+	if err != nil {
+		return nil, nil, fmt.Errorf("index: %w", err)
+	}
+	if sparseIndex.MaxKey() == nil {
+		return nil, nil, errors.New("index: no max key")
+	}
+
+	return bloomFilter, sparseIndex, nil
 }
 
-func (t *SSTable) Close() error {
-	return t.file.Close()
-}
+// ---- lookup ----
 
 // Find returns the stored payload, or nil if this table has nothing to say
 // about the key and the caller should look in older tables. A tombstone is an

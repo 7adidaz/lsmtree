@@ -34,6 +34,8 @@ func blockHandleFromBytes(b []byte) BlockHandle {
 }
 
 // SparseIndex maps each sampled key to the handle of the block it starts.
+// A sealed index ends with one extra handle that is not a block: the table's
+// max key, pointing at the end of the data with Size 0.
 type SparseIndex struct {
 	handles []BlockHandle
 }
@@ -48,10 +50,44 @@ func (s *SparseIndex) Put(key interfaces.Comparable, h BlockHandle) {
 	s.handles = append(s.handles, h)
 }
 
-// FloorIndex returns -1 if key sorts before every handle.
+// No Put may follow.
+func (s *SparseIndex) Seal(maxKey interfaces.Comparable, dataEnd int) {
+	s.Put(maxKey, BlockHandle{Start: dataEnd})
+}
+
+func (s *SparseIndex) sealed() bool {
+	n := len(s.handles)
+	return n > 0 && s.handles[n-1].Size == 0
+}
+
+func (s *SparseIndex) blocks() []BlockHandle {
+	if s.sealed() {
+		return s.handles[:len(s.handles)-1]
+	}
+	return s.handles
+}
+
+func (s *SparseIndex) MinKey() interfaces.Comparable {
+	blocks := s.blocks()
+	if len(blocks) == 0 {
+		return nil
+	}
+	return blocks[0].Key
+}
+
+// MaxKey returns nil until the index is sealed.
+func (s *SparseIndex) MaxKey() interfaces.Comparable {
+	if !s.sealed() {
+		return nil
+	}
+	return s.handles[len(s.handles)-1].Key
+}
+
+// FloorIndex returns -1 if key sorts before every block.
 func (s *SparseIndex) FloorIndex(key interfaces.Comparable) int {
-	return sort.Search(len(s.handles), func(i int) bool {
-		return s.handles[i].Key.Compare(key) > 0
+	blocks := s.blocks()
+	return sort.Search(len(blocks), func(i int) bool {
+		return blocks[i].Key.Compare(key) > 0
 	}) - 1
 }
 
@@ -63,13 +99,14 @@ func (s *SparseIndex) Floor(key interfaces.Comparable) (BlockHandle, bool) {
 	return s.handles[i], true
 }
 
-// Callers must not modify the returned slice.
+// Handles returns the blocks only; callers must not modify the slice.
 func (s *SparseIndex) Handles() []BlockHandle {
-	return s.handles
+	return s.blocks()
 }
 
+// Len counts blocks.
 func (s *SparseIndex) Len() int {
-	return len(s.handles)
+	return len(s.blocks())
 }
 
 func (s *SparseIndex) ToBytes() []byte {
@@ -94,17 +131,28 @@ func FromBytes(data []byte) (*SparseIndex, error) {
 		if len(payload) != 8 {
 			return nil, fmt.Errorf("sparseindex: handle is %d bytes, want 8", len(payload))
 		}
+		if s.sealed() {
+			return nil, errors.New("sparseindex: handle after the end handle")
+		}
+
+		h := blockHandleFromBytes(payload)
+		isEnd := h.Size == 0
+		n := len(s.handles)
+		if n == 0 && isEnd {
+			return nil, errors.New("sparseindex: end handle without blocks")
+		}
 
 		// FloorIndex binary-searches, so keys must be one type and ascending.
-		if n := len(s.handles); n > 0 {
+		// The end handle may repeat the last block's key (a one-entry block).
+		if n > 0 {
 			prev := s.handles[n-1].Key
 			if reflect.TypeOf(prev) != reflect.TypeOf(key) {
 				return nil, errors.New("sparseindex: mixed key types")
 			}
-			if prev.Compare(key) >= 0 {
-				return nil, errors.New("sparseindex: keys are not strictly ascending")
+			if c := prev.Compare(key); c > 0 || (c == 0 && !isEnd) {
+				return nil, errors.New("sparseindex: keys are not ascending")
 			}
 		}
-		s.Put(key, blockHandleFromBytes(payload))
+		s.Put(key, h)
 	}
 }

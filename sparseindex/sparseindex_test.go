@@ -76,3 +76,45 @@ func TestFromBytesRejectsUnsortedKeys(t *testing.T) {
 		t.Error("FromBytes accepted mixed key types")
 	}
 }
+
+func TestSealKeepsMaxKeyOutOfBlocks(t *testing.T) {
+	written := New()
+	written.Put(keys.NewIntKey(1), BlockHandle{Start: 0, Size: 40})
+	written.Put(keys.NewIntKey(5), BlockHandle{Start: 40, Size: 20})
+	written.Seal(keys.NewIntKey(5), 60) // the last block holds one entry
+
+	read, err := FromBytes(written.ToBytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for name, s := range map[string]*SparseIndex{"written": written, "read": read} {
+		if s.Len() != 2 || len(s.Handles()) != 2 {
+			t.Errorf("%s: %d blocks (%d handles), want 2", name, s.Len(), len(s.Handles()))
+		}
+		if s.MinKey().Compare(keys.NewIntKey(1)) != 0 || s.MaxKey().Compare(keys.NewIntKey(5)) != 0 {
+			t.Errorf("%s: bounds [%v, %v], want [1, 5]", name, s.MinKey(), s.MaxKey())
+		}
+		for _, k := range []uint32{5, 9} {
+			if h, ok := s.Floor(keys.NewIntKey(k)); !ok || h.Start != 40 || h.Size != 20 {
+				t.Errorf("%s: floor(%d) = %+v (%v), want the last block", name, k, h, ok)
+			}
+		}
+	}
+}
+
+func TestFromBytesRejectsMisplacedEndHandle(t *testing.T) {
+	alone := New()
+	alone.Seal(keys.NewIntKey(1), 0)
+	if _, err := FromBytes(alone.ToBytes()); err == nil {
+		t.Error("FromBytes accepted an end handle without blocks")
+	}
+
+	early := New()
+	early.Put(keys.NewIntKey(1), BlockHandle{Start: 0, Size: 40})
+	early.Seal(keys.NewIntKey(3), 40)
+	early.Put(keys.NewIntKey(5), BlockHandle{Start: 40, Size: 20})
+	if _, err := FromBytes(early.ToBytes()); err == nil {
+		t.Error("FromBytes accepted a handle after the end handle")
+	}
+}
