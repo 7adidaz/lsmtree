@@ -26,6 +26,7 @@ type MemTableImplementation interface {
 	Size() uint32
 	Len() int
 	ToKVs() []*Entry
+	NewIterator() interfaces.Iterator
 }
 
 func (t *MemTable) Get(key interfaces.Comparable) ([]byte, bool) {
@@ -46,6 +47,10 @@ func (t *MemTable) Len() int {
 
 func (t *MemTable) ToKVs() []*Entry {
 	return t.tree.ToKVs()
+}
+
+func (t *MemTable) NewIterator() interfaces.Iterator {
+	return t.tree.NewIterator()
 }
 
 func (t *MemTable) Clear() {

@@ -10,3 +10,15 @@ type Comparable interface {
 	Size() int
 	Hash(numHashes uint32) []uint32
 }
+
+// Iterator yields raw entries in key order, tombstones included.
+type Iterator interface {
+	SeekToFirst()
+	Seek(key Comparable) // first entry >= key
+	Next()
+	Valid() bool
+	Key() Comparable
+	Payload() []byte
+	Err() error // check when Valid() is false: nil means end of data
+	Close() error
+}
