@@ -41,13 +41,14 @@ Ordered by dependency: earlier items unblock later ones.
    - [x] Keep SSTables open (persistent reader per table)
 3. **Read path**
    - [x] Iterator stack: per-block → per-table → merging iterator
-   - [ ] Hot-metadata caching (index/filter blocks)
+   - [x] Hot-metadata caching (index and filter stay pinned in memory per open table)
    - [ ] Measure read amplification
 4. **Maintenance**
    - [ ] Minimal manifest (atomic install/remove of files)
    - [ ] Compaction, then a 2-level shape
    - [ ] Measure write/space amplification
    - [ ] Crash-injection tests
+   - [ ] Block cache for data blocks (optional: only if measurements show block loads dominating)
 5. **MVCC**
    - [ ] Sequence numbers in the internal key (overwrite becomes insert, drops `oldValueLen` in the memtable)
    - [ ] Atomic batches as the WAL unit
