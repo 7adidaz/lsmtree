@@ -5,6 +5,7 @@ data/*
 references/
 docs/*
 !docs/sstable-format.md
+!docs/usage.md
 .vscode/
 /infra
 lsm-tree

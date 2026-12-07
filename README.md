@@ -18,6 +18,8 @@ curl localhost:8080/foo
 curl -X DELETE localhost:8080/foo
 ```
 
+To use the engine directly from Go (including range scans), see [docs/usage.md](docs/usage.md).
+
 ## Roadmap
 
 This roadmap comes out of a source-level study of production LSM engines (goleveldb, Pebble, Badger, Cassandra, ScyllaDB), comparing how each one solves the same problems and adapting the ideas that fit a small educational engine. Most items follow the LevelDB lineage as realized in Pebble.
@@ -38,7 +40,7 @@ Ordered by dependency: earlier items unblock later ones.
    - [x] Footer pointing at filter + index blocks; open reads footer instead of scanning
    - [x] Keep SSTables open (persistent reader per table)
 3. **Read path**
-   - [ ] Iterator stack: per-block → per-table → merging iterator
+   - [x] Iterator stack: per-block → per-table → merging iterator
    - [ ] Hot-metadata caching (index/filter blocks)
    - [ ] Measure read amplification
 4. **Maintenance**
