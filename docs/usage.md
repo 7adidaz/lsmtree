@@ -72,6 +72,33 @@ if err := it.Err(); err != nil {
 - A scan does not see writes made to the active memtable after `Scan` was called.
 - Scans are not exposed over the REST API yet.
 
+## Stats
+
+`Stats()` returns a snapshot of the read counters since the store was opened. `Sub` gives the counters for the work between two snapshots.
+
+```go
+before := db.Stats()
+runWorkload(db)
+d := db.Stats().Sub(before)
+
+fmt.Println(d.ReadAmp, d.WastedReads)
+```
+
+| Field | Meaning |
+| --- | --- |
+| `Gets` | Calls to `Get`. |
+| `MemtableHits` | Gets answered from a memtable, with no disk read. |
+| `TablesProbed` | SSTables consulted. |
+| `BloomNegatives` | Probes the bloom filter ruled out. |
+| `BlockReads`, `BlockBytes` | Data blocks read from disk, and their size. |
+| `BlockHits` | Block reads that found the key. |
+| `SSTables` | SSTables in the store right now. |
+| `ReadAmp` | `BlockReads / Gets`. |
+| `WastedReads` | `BlockReads - BlockHits`. |
+
+- Scans are not counted, and the counters reset on restart.
+- Over REST the same snapshot is at `GET /stats`, under `read`, as JSON with snake_case names.
+
 ## Concurrency
 
 All methods can be called from several goroutines. Writes are applied one at a time; reads run alongside each other.

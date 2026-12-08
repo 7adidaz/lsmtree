@@ -16,9 +16,34 @@ go run main.go   # serves on :8080
 curl -X PUT localhost:8080/foo -d "bar"
 curl localhost:8080/foo
 curl -X DELETE localhost:8080/foo
+curl localhost:8080/stats   # read counters and read amplification
 ```
 
 To use the engine directly from Go (including range scans), see [docs/usage.md](docs/usage.md).
+
+## AI Policy
+
+- **Engine code:** written by hand.
+- **Tests:** written and maintained by Claude, which owns the test suite.
+- **Review and correctness:** done with Claude, since the project has no other contributor or peer reviewer.
+- **Simulations scripts:** written and run by Claude, including the baseline below.
+
+## Read amplification baseline
+
+How reads degrade when nothing merges the SSTables: 100 simulated days of a write-heavy workload (60% puts, 8% deletes, 28% gets, 4% scans; 130,238 operations), with every answer checked against an in-memory model.
+
+![SSTables on disk and read amplification over 100 simulated days](assets/read-amplification.svg)
+
+| Measure | First 10 days | Last 10 days | Ideal |
+| --- | --- | --- | --- |
+| Block reads per get that reaches disk | 0.95 | 2.35 | 1 |
+| Share of block reads that find nothing | 9% | 63% | 0% |
+
+- **SSTables:** 554 by day 100, about 5.5 new per day.
+- **Read amplification:** 0.41 block reads per get on day 1, 1.98 on day 100. It stays below 1 early because about one get in five is answered from a memtable.
+- **Cause:** each SSTable's bloom filter is occasionally wrong, and the wrong answers add up as tables pile up. Compaction is what flattens both lines.
+
+The counters behind these numbers are described in [docs/usage.md](docs/usage.md#stats).
 
 ## Roadmap
 
@@ -42,7 +67,7 @@ Ordered by dependency: earlier items unblock later ones.
 3. **Read path**
    - [x] Iterator stack: per-block → per-table → merging iterator
    - [x] Hot-metadata caching (index and filter stay pinned in memory per open table)
-   - [ ] Measure read amplification
+   - [x] Measure read amplification
 4. **Maintenance**
    - [ ] Minimal manifest (atomic install/remove of files)
    - [ ] Compaction, then a 2-level shape

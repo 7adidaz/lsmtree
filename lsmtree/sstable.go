@@ -272,8 +272,10 @@ func loadMetadata(f *os.File, size int64) (*bloomfilter.BloomFilter, *sparseinde
 // Find returns the stored payload, or nil if this table has nothing to say
 // about the key and the caller should look in older tables. A tombstone is an
 // answer, so it comes back as a payload; decoding it is LSM.Get's job.
-func (t *SSTable) Find(key interfaces.Comparable) ([]byte, error) {
+func (t *SSTable) Find(key interfaces.Comparable, stats *readStats) ([]byte, error) {
+	stats.tablesProbed.Add(1)
 	if !t.bloomfilter.Contains(key) {
+		stats.bloomNegatives.Add(1)
 		return nil, nil
 	}
 
@@ -288,7 +290,15 @@ func (t *SSTable) Find(key interfaces.Comparable) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("sstable %s: block at %d: %w", t.dataLocation, handle.Start, err)
 	}
-	return findInBlock(bytes.NewReader(block), key)
+
+	stats.blockReads.Add(1)
+	stats.blockBytes.Add(uint64(handle.Size))
+
+	payload, err := findInBlock(bytes.NewReader(block), key)
+	if payload != nil {
+		stats.blockHits.Add(1)
+	}
+	return payload, err
 }
 
 func findInBlock(r *bytes.Reader, key interfaces.Comparable) ([]byte, error) {

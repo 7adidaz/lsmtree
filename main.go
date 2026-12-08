@@ -44,6 +44,13 @@ func main() {
 		})
 	})
 
+	r.GET("/stats", func(c *gin.Context) {
+		c.JSON(http.StatusOK, gin.H{
+			"read":  lsm.Stats(),
+			"write": "TODO",
+		})
+	})
+
 	r.GET("/:key", func(c *gin.Context) {
 		key := c.Params.ByName("key")
 

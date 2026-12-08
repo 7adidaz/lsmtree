@@ -94,7 +94,7 @@ func TestWriteThenLoadRebuildsSameState(t *testing.T) {
 			t.Errorf("floor for key %d = %+v (%v), want %+v (%v)", i, got, gotOK, want, wantOK)
 		}
 
-		payload, err := table.Find(k)
+		payload, err := table.Find(k, &readStats{})
 		if err != nil {
 			t.Fatalf("Find failed for key %d: %v", i, err)
 		}
@@ -136,7 +136,7 @@ func TestSSTableDetectsCorruption(t *testing.T) {
 		defer table.Close()
 
 		for _, entry := range entries {
-			if _, err := table.Find(entry.Key); err != nil {
+			if _, err := table.Find(entry.Key, &readStats{}); err != nil {
 				return err
 			}
 		}

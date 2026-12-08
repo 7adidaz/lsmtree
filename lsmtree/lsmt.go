@@ -33,6 +33,8 @@ type LSM struct {
 
 	dataPath string
 	sstables []*SSTable
+
+	stats readStats
 }
 
 func NewLSMTree(dataPath string, maxMemtableBytes uint32, sparsityFactor uint32, falsePositiveRate float64) (*LSM, error) {
@@ -164,13 +166,16 @@ func (l *LSM) tables() []*SSTable {
 
 func (l *LSM) Get(key interfaces.Comparable) ([]byte, bool, error) {
 	l.mu.RLock()
+	l.stats.gets.Add(1)
 	if payload, found := l.active.memTable.Get(key); found {
+		l.stats.memtableHits.Add(1)
 		l.mu.RUnlock()
 		return resolve(payload)
 	}
 
 	for _, lm := range slices.Backward(l.frozen) {
 		if payload, found := lm.memTable.Get(key); found {
+			l.stats.memtableHits.Add(1)
 			l.mu.RUnlock()
 			return resolve(payload)
 		}
@@ -179,7 +184,7 @@ func (l *LSM) Get(key interfaces.Comparable) ([]byte, bool, error) {
 	sstables := l.sstables
 	l.mu.RUnlock()
 	for _, table := range slices.Backward(sstables) {
-		payload, err := table.Find(key)
+		payload, err := table.Find(key, &l.stats)
 		if err != nil {
 			return nil, false, err
 		}
