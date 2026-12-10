@@ -3,6 +3,7 @@ package lsmtree
 import (
 	"cmp"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -33,6 +34,7 @@ type LSM struct {
 
 	dataPath string
 	sstables []*SSTable
+	manifest *Manifest
 
 	stats readStats
 }
@@ -69,6 +71,7 @@ func NewLSMTree(dataPath string, maxMemtableBytes uint32, sparsityFactor uint32,
 	if err := lsm.recover(); err != nil {
 		lsm.closeWALs()
 		lsm.closeSSTables()
+		lsm.closeManifest()
 		return nil, err
 	}
 
@@ -77,6 +80,10 @@ func NewLSMTree(dataPath string, maxMemtableBytes uint32, sparsityFactor uint32,
 }
 
 func (l *LSM) recover() error {
+	if err := l.loadManifest(l.dataPath); err != nil {
+		return err
+	}
+
 	walIDs, err := l.loadLoggedMemtables(l.dataPath)
 	if err != nil {
 		return err
@@ -98,6 +105,15 @@ func (l *LSM) recover() error {
 
 	l.active, err = l.nextLoggedMemtable()
 	return err
+}
+
+func (l *LSM) loadManifest(dataPath string) error {
+	manifest, err := openManifest(filepath.Join(dataPath, manifestName))
+	if err != nil {
+		return err
+	}
+	l.manifest = manifest
+	return syncDir(dataPath)
 }
 
 func (l *LSM) loadLoggedMemtables(dataPath string) ([]uint64, error) {
@@ -133,17 +149,17 @@ func (l *LSM) loadSSTables(dataPath string, skip []uint64) error {
 		return err
 	}
 
-	paths, err := sstableFiles(dataPath)
+	live, err := l.manifest.Replay()
 	if err != nil {
 		return err
 	}
 
-	for _, path := range paths {
-		id, _ := parseID(filepath.Base(path), sstablePrefix)
+	for _, id := range slices.Sorted(maps.Keys(live)) {
 		if slices.Contains(skip, id) {
 			continue
 		}
 
+		path := filepath.Join(dataPath, fileName(sstablePrefix, id, ""))
 		table, err := loadSSTable(path, id)
 		if err != nil {
 			return err
@@ -153,7 +169,7 @@ func (l *LSM) loadSSTables(dataPath string, skip []uint64) error {
 		l.sstables = append(l.sstables, table)
 	}
 
-	return nil
+	return removeUnlistedSSTables(dataPath, live)
 }
 
 // tables snapshots the SSTable list; valid after unlock because
@@ -304,6 +320,10 @@ func (l *LSM) flush(lm *loggedMemtable) error {
 		return err
 	}
 
+	if err := l.manifest.Append([]manifestChange{{op: manifestAdd, id: table.id, level: 0}}); err != nil {
+		return err
+	}
+
 	l.mu.Lock()
 	// Insert by ID (flushes finish out of order); Clip keeps readers' snapshots intact.
 	i, _ := slices.BinarySearchFunc(l.sstables, table.id, byID)
@@ -322,7 +342,14 @@ func (l *LSM) Close() error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	return errors.Join(l.closeWALs(), l.closeSSTables())
+	return errors.Join(l.closeWALs(), l.closeSSTables(), l.closeManifest())
+}
+
+func (l *LSM) closeManifest() error {
+	if l.manifest == nil {
+		return nil
+	}
+	return l.manifest.Close()
 }
 
 func (l *LSM) closeSSTables() error {

@@ -94,6 +94,25 @@ func filesByID(dataPath, prefix string) ([]string, error) {
 	return paths, nil
 }
 
+func removeUnlistedSSTables(dataPath string, live map[uint64]uint8) error {
+	paths, err := sstableFiles(dataPath)
+	if err != nil {
+		return err
+	}
+
+	for _, path := range paths {
+		id, _ := parseID(filepath.Base(path), sstablePrefix)
+		if _, ok := live[id]; ok {
+			continue
+		}
+		if err := os.Remove(path); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
 func removeTmpFiles(dataPath string) error {
 	files, err := os.ReadDir(dataPath)
 	if err != nil {

@@ -32,11 +32,7 @@ func openWAL(path string) (*WriteAheadLog, error) {
 func (w *WriteAheadLog) Append(key interfaces.Comparable, val []byte) error {
 	buf := new(bytes.Buffer)
 	_ = record.WriteEntry(buf, key, val)
-	if err := writeFrame(w.file, buf.Bytes()); err != nil {
-		return err
-	}
-
-	return w.file.Sync()
+	return appendFrame(w.file, buf.Bytes())
 }
 
 func (w *WriteAheadLog) Close() error {

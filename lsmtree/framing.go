@@ -5,6 +5,7 @@ import (
 	"errors"
 	"hash/crc32"
 	"io"
+	"os"
 )
 
 // CRC32C framing shared by WAL records and every SSTable section except
@@ -29,6 +30,30 @@ func writeFrame(w io.Writer, payload []byte) error {
 	}
 	_, err := w.Write(payload)
 	return err
+}
+
+type frameFile interface {
+	io.Writer
+	Stat() (os.FileInfo, error)
+	Truncate(size int64) error
+	Sync() error
+}
+
+// appendFrame rolls the file back on failure, so a retry never lands after a partial frame.
+func appendFrame(f frameFile, payload []byte) error {
+	info, err := f.Stat()
+	if err != nil {
+		return err
+	}
+
+	err = writeFrame(f, payload)
+	if err == nil {
+		err = f.Sync()
+	}
+	if err != nil {
+		return errors.Join(err, f.Truncate(info.Size()))
+	}
+	return nil
 }
 
 func verifyFrame(frame []byte) ([]byte, error) {
@@ -57,6 +82,9 @@ func readFrame(r io.Reader) ([]byte, error) {
 
 	payload := make([]byte, length)
 	if _, err := io.ReadFull(r, payload); err != nil {
+		if err == io.EOF { // header only: torn
+			err = io.ErrUnexpectedEOF
+		}
 		return nil, err
 	}
 	if crc32.Checksum(payload, crcTable) != want {

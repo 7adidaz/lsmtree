@@ -69,7 +69,7 @@ Ordered by dependency: earlier items unblock later ones.
    - [x] Hot-metadata caching (index and filter stay pinned in memory per open table)
    - [x] Measure read amplification
 4. **Maintenance**
-   - [ ] Minimal manifest (atomic install/remove of files)
+   - [x] Minimal manifest (atomic install/remove of files)
    - [ ] Compaction, then a 2-level shape
    - [ ] Measure write/space amplification
    - [ ] Crash-injection tests
